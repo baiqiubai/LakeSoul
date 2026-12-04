@@ -426,7 +426,9 @@ def scenario_blob(catalog: LakeSoulCatalog, *, warehouse=WAREHOUSE, rust_blob_ch
         name,
         schema,
         warehouse=warehouse,
+        **({"primary_keys": ["id"], "hash_bucket_num": 1} if rust_blob_check else {}),
         properties={
+            **({"file_format": "parquet"} if rust_blob_check else {}),
             "blob_columns": json.dumps({"payload": {"mode": "external"}}),
             "blob_vacuum_interval": "2",
         },
@@ -550,6 +552,10 @@ def scenario_blob(catalog: LakeSoulCatalog, *, warehouse=WAREHOUSE, rust_blob_ch
             }
 
         _wait_for(no_orphan_sidecars, "clean job to delete blobref sidecars")
+        rows = table.scan().to_arrow_table().select(["id", "payload"]).to_pylist()
+        assert sorted((row["id"], row["payload"]) for row in rows) == [
+            (i, f"payload-{i}-".encode() * 4096) for i in range(ROUNDS)
+        ], "blob values changed after compaction, cleanup or vacuum"
         print(f"[blob] ok: {name}")
     finally:
         catalog.drop_table(name, if_exists=True)
